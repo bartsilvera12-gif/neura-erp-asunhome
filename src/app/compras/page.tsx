@@ -43,6 +43,7 @@ const tipoPagoBadge: Record<TipoPago, string> = {
 type GrupoCompra = {
   numero_control: string;
   numero_factura: string | null;
+  proveedor_id: string;
   proveedor_nombre: string;
   fecha: string;
   tipo_pago: TipoPago;
@@ -63,6 +64,7 @@ function agrupar(rows: Compra[]): GrupoCompra[] {
       g = {
         numero_control: c.numero_control,
         numero_factura: c.numero_factura ?? null,
+        proveedor_id: c.proveedor_id,
         proveedor_nombre: c.proveedor_nombre,
         fecha: c.fecha,
         tipo_pago: c.tipo_pago,
@@ -100,6 +102,9 @@ export default function ComprasPage() {
   const [ordenes, setOrdenes] = useState<OrdenCompra[]>([]);
   const [busqueda, setBusqueda] = useState("");
   const [filtroTipoPago, setFiltroTipoPago] = useState<TipoPago | "">("");
+  const [filtroProveedor, setFiltroProveedor] = useState("");
+  const [filtroDesde, setFiltroDesde] = useState("");
+  const [filtroHasta, setFiltroHasta] = useState("");
   const [expandidos, setExpandidos] = useState<Set<string>>(new Set());
   const [anularTarget, setAnularTarget] = useState<{ numero_oc: string; estado: EstadoOrdenCompra } | null>(null);
   const [anularCompraTarget, setAnularCompraTarget] = useState<{ numero_control: string; total: number } | null>(null);
@@ -139,11 +144,29 @@ export default function ComprasPage() {
         ...g.items.map((i) => i.producto_nombre),
       );
       const coincideTipoPago = filtroTipoPago === "" || g.tipo_pago === filtroTipoPago;
-      return coincideTexto && coincideTipoPago;
+      const dia = (g.fecha || "").slice(0, 10);
+      const coincideProveedor = filtroProveedor === "" || g.proveedor_id === filtroProveedor;
+      const coincideFecha = (!filtroDesde || dia >= filtroDesde) && (!filtroHasta || dia <= filtroHasta);
+      return coincideTexto && coincideTipoPago && coincideProveedor && coincideFecha;
     });
-  }, [grupos, busqueda, filtroTipoPago]);
+  }, [grupos, busqueda, filtroTipoPago, filtroProveedor, filtroDesde, filtroHasta]);
 
-  const hayFiltros = busqueda || filtroTipoPago;
+  const hayFiltros = busqueda || filtroTipoPago || filtroProveedor || filtroDesde || filtroHasta;
+
+  const exportUrl = useMemo(() => {
+    const p = new URLSearchParams();
+    if (filtroProveedor) p.set("proveedor", filtroProveedor);
+    if (filtroDesde) p.set("desde", filtroDesde);
+    if (filtroHasta) p.set("hasta", filtroHasta);
+    const qs = p.toString();
+    return qs ? `/api/compras/export?${qs}` : "/api/compras/export";
+  }, [filtroProveedor, filtroDesde, filtroHasta]);
+
+  const proveedoresOpciones = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const g of grupos) if (g.proveedor_id) m.set(g.proveedor_id, g.proveedor_nombre);
+    return [...m.entries()].sort((a, b) => a[1].localeCompare(b[1], "es"));
+  }, [grupos]);
 
   function toggle(numero: string) {
     setExpandidos((prev) => {
@@ -254,7 +277,7 @@ export default function ComprasPage() {
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-xl font-semibold">Compras registradas</h2>
           <div className="flex items-center gap-3">
-            <ExportExcelButton url="/api/compras/export" />
+            <ExportExcelButton url={exportUrl} />
             <Link href="/compras/desde-orden"
               className="rounded-lg border border-[#4FAEB2]/40 bg-[#4FAEB2]/[0.08] px-3 py-1.5 text-xs font-semibold text-[#3F8E91] transition-colors hover:bg-[#4FAEB2]/[0.16] active:scale-95">
               Desde Orden de Compra
@@ -278,8 +301,26 @@ export default function ComprasPage() {
               { value: "contado", label: "Contado" },
               { value: "credito", label: "Crédito" },
             ]} />
+          <select aria-label="Filtrar por proveedor" value={filtroProveedor}
+            onChange={(e) => setFiltroProveedor(e.target.value)}
+            className={`${inputFilterClass} w-48`}>
+            <option value="">Todos los proveedores</option>
+            {proveedoresOpciones.map(([id, nombre]) => (
+              <option key={id} value={id}>{nombre}</option>
+            ))}
+          </select>
+          <label className="flex items-center gap-1.5 text-xs text-gray-500">
+            Desde
+            <input type="date" aria-label="Fecha desde" value={filtroDesde}
+              onChange={(e) => setFiltroDesde(e.target.value)} className={inputFilterClass} />
+          </label>
+          <label className="flex items-center gap-1.5 text-xs text-gray-500">
+            Hasta
+            <input type="date" aria-label="Fecha hasta" value={filtroHasta}
+              onChange={(e) => setFiltroHasta(e.target.value)} className={inputFilterClass} />
+          </label>
           {hayFiltros && (
-            <button onClick={() => { setBusqueda(""); setFiltroTipoPago(""); }}
+            <button onClick={() => { setBusqueda(""); setFiltroTipoPago(""); setFiltroProveedor(""); setFiltroDesde(""); setFiltroHasta(""); }}
               className="text-sm text-gray-400 hover:text-gray-600 transition-colors px-2">
               Limpiar filtros
             </button>

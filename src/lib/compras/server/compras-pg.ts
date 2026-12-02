@@ -151,6 +151,39 @@ export async function listCompras(
   return rows;
 }
 
+export interface CompraExportRow extends CompraRow {
+  producto_codigo: string;
+  total_compra: string | number;
+}
+
+/** Líneas de compra para exportar a Excel, con filtros opcionales (proveedor y rango de fechas
+ *  de la compra, ambos inclusive) y sin tope de filas. Incluye el SKU del producto y el total de
+ *  la compra completa (suma de sus líneas). */
+export async function listComprasExport(
+  schemaRaw: string,
+  empresaId: string,
+  filtros: { desde?: string | null; hasta?: string | null; proveedor?: string | null }
+): Promise<CompraExportRow[]> {
+  const schema = assertAllowedChatDataSchema(schemaRaw);
+  const t = quoteSchemaTable(schema, "compras");
+  const tP = quoteSchemaTable(schema, "productos");
+  const params: unknown[] = [empresaId];
+  const where: string[] = ["c.empresa_id = $1::uuid"];
+  if (filtros.desde) { params.push(filtros.desde); where.push(`c.fecha::date >= $${params.length}::date`); }
+  if (filtros.hasta) { params.push(filtros.hasta); where.push(`c.fecha::date <= $${params.length}::date`); }
+  if (filtros.proveedor) { params.push(filtros.proveedor); where.push(`c.proveedor_id::text = $${params.length}`); }
+  const cols = COLS.split(",").map((s) => `c.${s.trim()}`).filter((s) => s !== "c.").join(", ");
+  const { rows } = await pool().query<CompraExportRow>(
+    `SELECT ${cols}, COALESCE(p.sku, '') AS producto_codigo,
+            SUM(c.total) OVER (PARTITION BY c.numero_control) AS total_compra
+       FROM ${t} c LEFT JOIN ${tP} p ON p.id = c.producto_id
+      WHERE ${where.join(" AND ")}
+      ORDER BY c.fecha DESC, c.numero_control DESC, c.linea_orden ASC NULLS LAST, c.created_at ASC`,
+    params
+  );
+  return rows;
+}
+
 /** Genera proximo COMP-XXXXXX leyendo el maximo existente. */
 async function nextNumeroControl(
   client: import("pg").PoolClient,
