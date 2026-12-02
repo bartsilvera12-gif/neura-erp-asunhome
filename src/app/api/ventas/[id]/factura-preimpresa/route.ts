@@ -176,7 +176,6 @@ export async function GET(request: NextRequest, ctxParams: { params: Promise<{ i
       .replace(/^[\s·,-]+|[\s·,-]+$/g, "")
       .trim();
     if (obsManual) obsPartes.push(obsManual);
-    if (cliente.telefono) obsPartes.push(`Teléfono: ${cliente.telefono}`);
     const observacion = obsPartes.join(" · ");
 
     const data: FacturaPreimpresaData = {
@@ -184,6 +183,7 @@ export async function GET(request: NextRequest, ctxParams: { params: Promise<{ i
       nombre: cliente.nombre,
       domicilio: cliente.direccion,
       observacion,
+      telefono: cliente.telefono ? String(cliente.telefono) : "",
       condicion,
       ruc: cliente.ruc,
       formaPago,

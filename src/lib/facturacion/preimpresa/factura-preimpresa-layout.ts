@@ -50,6 +50,9 @@ export const CALIB = {
   cabecera: {
     fecha: { x: 52, y: 32.8, align: "left" } as CampoPos,
     nombre: { x: 66, y: 37.5, align: "left" } as CampoPos,
+    // Teléfono del cliente: franja superior (misma fila que la fecha), en el
+    // espacio libre entre la fecha y "COND. DE VENTA". No toca la tabla.
+    telefono: { x: 85, y: 32.8, align: "left" } as CampoPos,
     domicilio: { x: 40, y: 42.2, align: "left" } as CampoPos,
     observacion: { x: 46, y: 46.9, align: "left" } as CampoPos,
     // Marca ("X") centrada SOBRE la palabra CONTADO o CRÉDITO según la condición.
@@ -111,6 +114,7 @@ export interface FacturaPreimpresaData {
   nombre: string;
   domicilio: string;
   observacion: string;
+  telefono?: string;
   condicion: "CONTADO" | "CREDITO";
   ruc: string;
   formaPago: string;
@@ -172,6 +176,7 @@ function renderBloque(d: FacturaPreimpresaData, dy: number): string {
   parts.push(campo(c.nombre, dy, d.nombre));
   parts.push(campo(c.domicilio, dy, d.domicilio));
   parts.push(campo(c.observacion, dy, d.observacion));
+  if (d.telefono) parts.push(campo(c.telefono, dy, `Tel.: ${d.telefono}`));
   parts.push(campo(c.ruc, dy, d.ruc));
   parts.push(campo(c.formaPago, dy, d.formaPago));
   parts.push(campo(c.notaRemision, dy, d.notaRemision));

@@ -57,6 +57,7 @@ export async function renderFacturaPreimpresaPdf(d: FacturaPreimpresaData): Prom
     draw(c.nombre.x, c.nombre.y + dy, d.nombre, c.nombre.align);
     draw(c.domicilio.x, c.domicilio.y + dy, d.domicilio, c.domicilio.align);
     draw(c.observacion.x, c.observacion.y + dy, d.observacion, c.observacion.align);
+    if (d.telefono) draw(c.telefono.x, c.telefono.y + dy, `Tel.: ${d.telefono}`, c.telefono.align);
     draw(c.ruc.x, c.ruc.y + dy, d.ruc, c.ruc.align);
     draw(c.formaPago.x, c.formaPago.y + dy, d.formaPago, c.formaPago.align);
     draw(c.notaRemision.x, c.notaRemision.y + dy, d.notaRemision, c.notaRemision.align);
