@@ -51,7 +51,8 @@ const FA_COLS = `
   id, empresa_id::text, venta_id::text, numero_secuencia, numero_completo,
   establecimiento_codigo, punto_expedicion_codigo, timbrado_numero,
   timbrado_inicio_vigencia, timbrado_fin_vigencia, condicion,
-  gravado_10, iva_10, gravado_5, iva_5, exentas, total, emitida_at
+  gravado_10, iva_10, gravado_5, iva_5, exentas, total, emitida_at,
+  to_char(fecha_emision, 'YYYY-MM-DD') AS fecha_emision
 `;
 
 function num(v: unknown): number {
@@ -78,7 +79,8 @@ function mapRow(r: Record<string, unknown>): FacturaAutoimpresor {
     iva_5: num(r.iva_5),
     exentas: num(r.exentas),
     total: num(r.total),
-    emitida_at: String(r.emitida_at),
+    // Si la factura tiene fecha de emisión fijada (ej. original hecho a mano), esa manda sobre la hora de carga.
+    emitida_at: r.fecha_emision ? `${String(r.fecha_emision)}T12:00:00.000Z` : String(r.emitida_at),
   };
 }
 
