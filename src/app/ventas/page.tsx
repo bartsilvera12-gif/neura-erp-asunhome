@@ -110,6 +110,7 @@ export default function VentasPage() {
   const [reloadKey, setReloadKey] = useState(0);
   const [reimprimiendoId, setReimprimiendoId] = useState<string | null>(null);
   const [cambiarTarget, setCambiarTarget] = useState<Venta | null>(null);
+  const [imprimirTarget, setImprimirTarget] = useState<Venta | null>(null);
   const [devolucionesOn, setDevolucionesOn] = useState(false);
   const [devolverVentaId, setDevolverVentaId] = useState<string | null>(null);
   // El usuario Armando (armando@admin.com) no edita ventas: se le oculta el botón "Editar".
@@ -469,15 +470,14 @@ export default function VentasPage() {
                           >
                             Imprimir
                           </a>
-                          <a
-                            href={`/api/ventas/${v.id}/factura-preimpresa`}
-                            target="_blank"
-                            rel="noopener"
+                          <button
+                            type="button"
+                            onClick={() => setImprimirTarget(v)}
                             className="inline-flex items-center justify-center rounded-md border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-100 transition-colors"
-                            title="Imprimir sobre la factura preimpresa de ASUNHOME (solo los datos, 3 copias). Agregá ?calibrar=1 en dev para ver la plantilla de fondo."
+                            title="Imprimir sobre la factura preimpresa de ASUNHOME (solo los datos, 3 copias). Propone el siguiente número y permite corregirlo."
                           >
                             Factura preimpresa
-                          </a>
+                          </button>
                           {/* Reimprimir en hoja nueva: solo si ya tiene número (se imprimió) y no está anulada. */}
                           {v.numero_factura && !isAnulada && (
                             <button
@@ -606,6 +606,16 @@ export default function VentasPage() {
           }}
         />
       )}
+      {imprimirTarget && (
+        <ImprimirFacturaPreimpresaModal
+          venta={imprimirTarget}
+          onClose={() => setImprimirTarget(null)}
+          onDone={() => {
+            setImprimirTarget(null);
+            setReloadKey((k) => k + 1);
+          }}
+        />
+      )}
       {cambiarTarget && (
         <CambiarProductoModal
           venta={cambiarTarget}
@@ -616,6 +626,119 @@ export default function VentasPage() {
           }}
         />
       )}
+    </div>
+  );
+}
+
+/**
+ * Antes de imprimir la factura preimpresa: propone el siguiente N.º del talonario
+ * (o muestra el ya asignado a la venta), permite corregirlo y, al confirmar, lo
+ * guarda (validando que no esté repetido) y abre la impresión. Reimprimir una
+ * venta que ya tiene número nunca genera uno nuevo.
+ */
+function ImprimirFacturaPreimpresaModal({
+  venta, onClose, onDone,
+}: { venta: Venta; onClose: () => void; onDone: () => void }) {
+  const [cargando, setCargando] = useState(true);
+  const [existente, setExistente] = useState(false);
+  const [prefijo, setPrefijo] = useState("");
+  const [seqOriginal, setSeqOriginal] = useState("");
+  const [seq, setSeq] = useState("");
+  const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let vivo = true;
+    (async () => {
+      try {
+        const r = await fetch(`/api/ventas/${venta.id}/factura-preimpresa/numero`, { credentials: "include", cache: "no-store" });
+        const j = await r.json().catch(() => ({}));
+        if (!vivo) return;
+        if (!r.ok || j?.success === false) {
+          setError(j?.error ?? "No se pudo obtener el número propuesto.");
+        } else {
+          const completo = String(j.numero_completo ?? "");
+          setPrefijo(completo.includes("-") ? completo.split("-").slice(0, -1).join("-") + "-" : "");
+          const s = String(Math.trunc(Number(j.numero_secuencia)));
+          setSeq(s);
+          setSeqOriginal(s);
+          setExistente(j.existente === true);
+        }
+      } catch {
+        if (vivo) setError("No se pudo obtener el número propuesto.");
+      } finally {
+        if (vivo) setCargando(false);
+      }
+    })();
+    return () => { vivo = false; };
+  }, [venta.id]);
+
+  async function confirmar() {
+    setGuardando(true);
+    setError(null);
+    try {
+      // Si es una venta nueva (sin número) o se corrigió el número, se guarda primero
+      // (valida duplicados). Si ya tenía número y no se cambió, se reimprime tal cual.
+      if (!existente || seq !== seqOriginal) {
+        const r = await fetch(`/api/ventas/${venta.id}/factura-preimpresa/numero`, {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ numero_secuencia: Number(seq) }),
+        });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok || j?.success === false) throw new Error(j?.error ?? "No se pudo guardar el número de factura.");
+      }
+      try { window.open(`/api/ventas/${venta.id}/factura-preimpresa`, "_blank", "noopener"); } catch {}
+      onDone();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo guardar el número de factura.");
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4" onClick={onClose}>
+      <div className="w-full max-w-md overflow-hidden rounded-2xl border-2 border-[#4FAEB2]/20 bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <div className="border-b border-slate-100 px-5 py-4">
+          <h3 className="text-base font-bold text-slate-800">Imprimir factura {venta.numero_control}</h3>
+          <p className="mt-1 text-xs text-slate-500">
+            {existente
+              ? "Esta venta ya tiene número de factura. Al reimprimir se conserva el mismo."
+              : "El sistema propone el siguiente número del talonario. Podés corregirlo antes de confirmar."}
+          </p>
+        </div>
+        <div className="p-5 space-y-4">
+          <label className="block">
+            <span className="text-sm font-medium text-slate-700">Número de factura</span>
+            <div className="mt-1 flex items-center gap-2">
+              {prefijo && <span className="font-mono text-sm text-slate-500">{prefijo}</span>}
+              <input
+                value={seq}
+                onChange={(e) => setSeq(e.target.value.replace(/\D/g, "").slice(0, 7))}
+                inputMode="numeric"
+                disabled={cargando || guardando}
+                className="w-40 rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono focus:border-[#4FAEB2] focus:ring-2 focus:ring-[#4FAEB2]/20 outline-none"
+              />
+            </div>
+            <span className="mt-1 block text-[11px] text-slate-500">No puede repetir un número ya registrado.</span>
+          </label>
+          {error && (
+            <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{error}</div>
+          )}
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={onClose} disabled={guardando}
+              className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+              Cancelar
+            </button>
+            <button type="button" onClick={confirmar} disabled={cargando || guardando || !seq || Number(seq) <= 0}
+              className="rounded-lg bg-[#4FAEB2] px-4 py-2 text-sm font-bold text-white hover:bg-[#3F8E91] disabled:opacity-50">
+              {guardando ? "Guardando..." : "Confirmar e imprimir"}
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

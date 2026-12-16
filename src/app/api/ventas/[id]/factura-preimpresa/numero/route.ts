@@ -9,7 +9,27 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getTenantSupabaseFromAuth } from "@/lib/supabase/tenant-api";
 import { fetchDataSchemaForEmpresaId } from "@/lib/supabase/empresa-data-schema";
-import { setNumeroFacturaAutoimpresor } from "@/lib/facturacion/autoimpresor/emitir-factura";
+import { setNumeroFacturaAutoimpresor, proponerNumeroFacturaAutoimpresor } from "@/lib/facturacion/autoimpresor/emitir-factura";
+
+/** GET: número propuesto (o ya asignado) para la venta. No asigna nada. */
+export async function GET(request: NextRequest, ctxParams: { params: Promise<{ id: string }> }) {
+  try {
+    const { id: ventaId } = await ctxParams.params;
+    const ctx = await getTenantSupabaseFromAuth(request);
+    if (!ctx) return NextResponse.json({ success: false, error: "No autenticado" }, { status: 401 });
+    const empresaId = ctx.auth.empresa_id;
+    const schema = await fetchDataSchemaForEmpresaId(empresaId);
+    try {
+      const p = await proponerNumeroFacturaAutoimpresor(schema, empresaId, ventaId);
+      return NextResponse.json({ success: true, ...p }, { headers: { "Cache-Control": "no-store" } });
+    } catch (e) {
+      return NextResponse.json({ success: false, error: e instanceof Error ? e.message : "No se pudo proponer el número." }, { status: 400 });
+    }
+  } catch (e) {
+    console.error("[factura-preimpresa/numero GET]", e instanceof Error ? e.message : e);
+    return NextResponse.json({ success: false, error: "Error interno." }, { status: 500 });
+  }
+}
 
 export async function POST(request: NextRequest, ctxParams: { params: Promise<{ id: string }> }) {
   try {

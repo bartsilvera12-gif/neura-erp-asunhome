@@ -371,6 +371,87 @@ export async function reimprimirFacturaEnNuevaHoja(
   }
 }
 
+export interface PropuestaNumeroFactura {
+  /** true si la venta ya tiene número asignado (no se genera uno nuevo). */
+  existente: boolean;
+  numero_secuencia: number;
+  numero_completo: string;
+}
+
+/**
+ * Propone el número de factura para una venta SIN asignarlo (solo lectura):
+ *  - si la venta ya tiene factura → devuelve ese número (una reimpresión nunca da uno nuevo);
+ *  - si no: el número actual del talonario si está dentro del rango y libre; si el
+ *    contador está desfasado, el siguiente libre después del mayor número de las
+ *    últimas facturas emitidas.
+ * La asignación definitiva la hace `setNumeroFacturaAutoimpresor` (valida duplicados).
+ */
+export async function proponerNumeroFacturaAutoimpresor(
+  schemaRaw: string,
+  empresaId: string,
+  ventaId: string
+): Promise<PropuestaNumeroFactura> {
+  const schema = assertAllowedChatDataSchema(schemaRaw);
+  const pool = getChatPostgresPool();
+  if (!pool) throw new Error("Pool no disponible.");
+  const tFactura = quoteSchemaTable(schema, "factura_autoimpresor");
+  const tConfig = quoteSchemaTable(schema, "empresa_autoimpresor_config");
+
+  const prevQ = await pool.query(
+    `SELECT numero_secuencia, numero_completo FROM ${tFactura}
+      WHERE empresa_id = $1::uuid AND venta_id = $2::uuid
+      ORDER BY numero_secuencia DESC LIMIT 1`,
+    [empresaId, ventaId]
+  );
+  if (prevQ.rows[0]) {
+    return {
+      existente: true,
+      numero_secuencia: num(prevQ.rows[0].numero_secuencia),
+      numero_completo: String(prevQ.rows[0].numero_completo),
+    };
+  }
+
+  const cfgQ = await pool.query(
+    `SELECT establecimiento_codigo AS est, punto_expedicion_codigo AS punto,
+            numero_inicial, numero_final, numero_actual
+       FROM ${tConfig} WHERE empresa_id = $1::uuid`,
+    [empresaId]
+  );
+  const cfg = cfgQ.rows[0] as Record<string, unknown> | undefined;
+  if (!cfg) throw new Error("No hay configuración de autoimpresor.");
+  const est = String(cfg.est ?? "001");
+  const punto = String(cfg.punto ?? "001");
+  const inicial = cfg.numero_inicial == null ? null : num(cfg.numero_inicial);
+  const final = cfg.numero_final == null ? null : num(cfg.numero_final);
+  const actual = cfg.numero_actual == null ? null : num(cfg.numero_actual);
+
+  let candidato: number;
+  if (actual != null && inicial != null && final != null && actual >= inicial && actual <= final) {
+    candidato = actual;
+  } else {
+    // Contador desfasado: seguir a partir del mayor número de las últimas facturas.
+    const maxQ = await pool.query(
+      `SELECT COALESCE(MAX(numero_secuencia), 0) AS m FROM (
+         SELECT numero_secuencia FROM ${tFactura}
+          WHERE empresa_id = $1::uuid ORDER BY created_at DESC LIMIT 100
+       ) t`,
+      [empresaId]
+    );
+    candidato = num(maxQ.rows[0]?.m) + 1;
+  }
+
+  // Saltear números ya registrados (control de duplicados).
+  for (let i = 0; i < 1000; i++) {
+    const usado = await pool.query(
+      `SELECT 1 FROM ${tFactura} WHERE empresa_id = $1::uuid AND numero_secuencia = $2::integer LIMIT 1`,
+      [empresaId, candidato]
+    );
+    if (!usado.rows[0]) break;
+    candidato += 1;
+  }
+  return { existente: false, numero_secuencia: candidato, numero_completo: formatNumeroFiscal(est, punto, candidato) };
+}
+
 /**
  * Edita manualmente el número de factura preimpresa de una venta (para que Norma
  * mantenga el correlativo). Valida que el número esté dentro del rango del timbrado
